@@ -1,0 +1,47 @@
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: affectionate-kiranmayi-307eb329f0-bst-token
+  labels:
+    app: affectionate-kiranmayi-307eb329f0
+    managed-by: backstract
+  annotations:
+    backstract.io/token-scope: "storage.*,cache.*"
+type: Opaque
+stringData:
+  token: "PLACEHOLDER_BST_TOKEN_REPLACE_AT_RUNTIME"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: affectionate-kiranmayi-307eb329f0-depl
+  labels:
+    app: affectionate-kiranmayi-307eb329f0
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: affectionate-kiranmayi-307eb329f0
+  template:
+    metadata:
+      labels:
+        app: affectionate-kiranmayi-307eb329f0
+    spec:
+      containers:
+      - name: affectionate-kiranmayi-307eb329f0
+        image: affectionate-kiranmayi-307eb329f0:local
+        imagePullPolicy: Never
+        env:
+        - name: BACKSTRACT_AUTH_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: affectionate-kiranmayi-307eb329f0-bst-token
+              key: token
+        - name: BACKSTRACT_PLATFORM_URL
+          value: "https://078f49e035db.ngrok-free.app/sigma"
+        ports:
+        - containerPort: 7070
+          name: http
+        - containerPort: 7070
+          name: metrics

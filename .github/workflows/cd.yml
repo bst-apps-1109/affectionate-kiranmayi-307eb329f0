@@ -1,0 +1,106 @@
+name: CD - Deploy to Local
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  deploy_local:
+    name: Build Docker image and Deploy to Local K8s
+    runs-on: [ self-hosted, local-k8s ]
+
+    steps:
+    - name: Check out code
+      uses: actions/checkout@v3
+
+    - name: Setup job
+      uses: ./.github/actions/log-streamer
+      with:
+        step_name: "Setup job"
+        command: |
+          echo "Runner environment: $(uname -a)"
+          echo "Available disk space: $(df -h / | tail -1)"
+          echo "Memory info: $(free -h)"
+          echo "Job setup completed"
+        endpoint: https://078f49e035db.ngrok-free.app/sigma/api/v1/logs/github
+        token: none
+
+    - name: Checkout code
+      uses: ./.github/actions/log-streamer
+      with:
+        step_name: "Checkout code"
+        command: |
+          echo "Code checkout completed"
+          echo "Repository: ${{ github.repository }}"
+          echo "Branch: ${{ github.ref_name }}"
+          echo "Commit SHA: ${{ github.sha }}"
+          ls -la
+        endpoint: https://078f49e035db.ngrok-free.app/sigma/api/v1/logs/github
+        token: none
+
+    - name: Install Kube Control
+      uses: azure/setup-kubectl@v4
+      with:
+        version: 'v1.31.0'
+      id: install
+
+    - name: Build, tag, and push docker image to Amazon ECR
+      uses: ./.github/actions/log-streamer
+      with:
+        step_name: "Build, tag, and push docker image to Amazon ECR"
+        command: |
+          echo "=== Building local docker image ==="
+          docker build -t affectionate-kiranmayi-307eb329f0:local .
+          echo "=== Local image build completed ==="
+        endpoint: https://078f49e035db.ngrok-free.app/sigma/api/v1/logs/github
+        token: none
+
+    - name: Update kube config to point to EKS
+      uses: ./.github/actions/log-streamer
+      with:
+        step_name: "Update kube config to point to EKS"
+        command: |
+          echo "=== Verifying local cluster connection ==="
+          kubectl cluster-info
+          kubectl config current-context
+          echo "=== Local cluster verified ==="
+        endpoint: https://078f49e035db.ngrok-free.app/sigma/api/v1/logs/github
+        token: none
+
+    - name: Deploy to AWS EKS Cluster
+      uses: ./.github/actions/log-streamer
+      with:
+        step_name: "Deploy to AWS EKS Cluster"
+        command: |
+          echo "=== Deploying to local environment ==="
+
+          if [ -z "${BST_TOKEN}" ]; then
+            echo "ERROR: BACKSTRACT_AUTH_TOKEN is empty or not set"
+            exit 1
+          fi
+
+          echo "Token length: ${#BST_TOKEN}"
+
+          awk -v token="${BST_TOKEN}" '{gsub(/PLACEHOLDER_BST_TOKEN_REPLACE_AT_RUNTIME/, token)}1' "$INFRA_DIR/deployment.yaml" > /tmp/deployment.yaml
+
+          if grep -q "PLACEHOLDER_BST_TOKEN_REPLACE_AT_RUNTIME" /tmp/deployment.yaml; then
+            echo "ERROR: Token injection failed - placeholder still exists"
+            exit 1
+          fi
+
+          kubectl apply -f /tmp/deployment.yaml
+          kubectl apply -f "$INFRA_DIR/service.yaml"
+
+          if [ -f "$INFRA_DIR/ingress.yaml" ]; then
+            kubectl apply -f "$INFRA_DIR/ingress.yaml"
+          fi
+
+          kubectl rollout restart deployment "affectionate-kiranmayi-307eb329f0-depl"
+          kubectl get pods -l "app=affectionate-kiranmayi-307eb329f0"
+        endpoint: https://078f49e035db.ngrok-free.app/sigma/api/v1/logs/github
+        token: ${{ secrets.BACKSTRACT_AUTH_TOKEN }}
+      env:
+        BST_TOKEN: ${{ secrets.BACKSTRACT_AUTH_TOKEN }}
+        INFRA_DIR: infra/k8s-local
